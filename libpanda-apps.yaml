@@ -23,6 +23,6 @@ apps:
         - owner: katesanborn
           repo: adaptivekalmanfilter
         - owner: katesanborn
-          repo: cruise control
+          repo: cruisecontrol
         - owner: jmscslgroup
           repo: subtractor
