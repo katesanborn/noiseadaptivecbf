@@ -21,7 +21,6 @@
     <param name="/egocar/v0" type="double" value="1.0" />
     <!-- sets the initial position of the ego car. -->
     <param name="/egocar/x0" type="double" value="0.0" />
-    <param name="/egocar/sigma_s" type="double" value="$(arg sigma_s)" />
 
     <!-- change the start time if needed -->
     <node pkg="rosbag" type="play" name="rosbag_player" args="/ros/catkin_ws/test.bag --topics /car/state/vel_x /car/libpanda/controls_allowed -s 370 -u 300">
