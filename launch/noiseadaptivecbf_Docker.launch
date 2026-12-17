@@ -61,6 +61,8 @@
             <!-- nominal controller: cruise control to a fixed set speed (m/s) -->
             <node pkg="cruisecontrol" type="cruisecontrol" name="cruisecontrol_node" launch-prefix="$(arg wait_prefix)">
                 <remap from="cmd_accel" to="cmd_accel_pre"/>
+                <remap from="lead_dist" to="kalman/lead_dist"/>
+                <remap from="rel_vel" to="kalman/rel_vel"/>
                 <remap from="car/state/vel_x" to="kalman/vel_x"/>
             </node>
 
