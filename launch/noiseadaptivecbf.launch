@@ -1,0 +1,97 @@
+<launch>
+
+    <!-- In this launchfile, we demonstrate how to set some initial variables as parameters,
+    how to record the output file to a place that is persistent, and how to 
+    use a namespace for the node in which we are running. -->
+
+    <!-- change the output directory and prefix if this is not where yours is mapped -->
+    <arg name="bagfileout" default="/ros/catkin_ws/noiseadaptivecbf"/>
+    <arg name="sigma_s" default="0.25"/>
+    <!-- cruise control desired speed in m/s (integer: the topic is std_msgs/Int16) -->
+    <arg name="set_speed" default="45"/>
+    <!-- Sim nodes wait for the first lead-car message from the bag before starting
+         (rosbag play can take a while to seek into a large bag).
+         Pass wait_prefix:="" to start everything immediately. -->
+    <arg name="wait_prefix" default="bash -c 'rostopic echo -n 1 /leadcar/car/state/vel_x &gt; /dev/null; exec $0 $@'"/>
+
+    <!-- sets the initial position of the lead car. -->
+    <param name="/leadcar/x0" type="double" value="20.0" />
+
+    <!-- sets the initial velocity of the ego car. -->
+    <param name="/egocar/v0" type="double" value="1.0" />
+    <!-- sets the initial position of the ego car. -->
+    <param name="/egocar/x0" type="double" value="0.0" />
+    <param name="/egocar/sigma_s" type="double" value="$(arg sigma_s)" />
+
+    <!-- change the start time if needed -->
+    <node pkg="rosbag" type="play" name="rosbag_player" args="/ros/catkin_ws/test.bag --topics /car/state/vel_x /car/libpanda/controls_allowed -s 370 -u 300">
+        <!-- remap the output to go into the desired car -->
+        <remap from="/car/state/vel_x" to="/leadcar/car/state/vel_x" />
+        <remap from="/car/libpanda/controls_allowed" to="/egocar/car/libpanda/controls_allowed" />
+    </node>
+  
+  
+    <!-- By putting this car into a namespace, we keep the variables clean -->
+    <group ns="leadcar">
+    <node pkg="odometer" type="odometer" name="odometer_leadcar" launch-prefix="$(arg wait_prefix)">
+        <remap from="vel_x" to="car/state/vel_x" />
+        <remap from="odom" to="odom_x"/>
+    </node>
+    </group>
+
+    <!-- By putting this car into a namespace, we keep the variables clean -->
+    <group ns="egocar">
+        <arg name="leader" default="leadcar"/>
+        <arg name="myname" default="egocar"/>
+            <node pkg="carcomplexsimulink" type="carcomplexsimulink" name="carcomplexsimulink_node" launch-prefix="$(arg wait_prefix)">
+                <remap from="vel_x" to="car/state/vel_x" />
+            </node>
+
+            <node pkg="whitenoisemaker" type="whitenoisemaker" name="whitenoisemaker_node" launch-prefix="$(arg wait_prefix)">
+            </node>
+
+            <node pkg="rostopic" type="rostopic" name="sigma_s_publisher"
+                  args="pub sigma_s -r 10.0 std_msgs/Float64 'data: $(arg sigma_s)'"/>
+
+            <node pkg="adaptivekalmanfilter" type="adaptivekalmanfilter" name="adaptivekalmanfilter_node" launch-prefix="$(arg wait_prefix)">
+                <remap from="rel_vel" to="noise/rel_vel"/>
+                <remap from="lead_dist" to="noise/lead_dist"/>
+            </node>
+
+            <!-- nominal controller: cruise control to a fixed set speed (m/s) -->
+            <node pkg="cruisecontrol" type="cruisecontrol" name="cruisecontrol_node" launch-prefix="$(arg wait_prefix)">
+                <remap from="cmd_accel" to="cmd_accel_pre"/>
+                <remap from="car/state/vel_x" to="kalman/vel_x"/>
+            </node>
+
+            <node pkg="rostopic" type="rostopic" name="set_speed_publisher"
+                  args="pub acc/set_speed -r 10.0 std_msgs/Int16 'data: $(arg set_speed)'"/>
+
+            <node pkg="noiseadaptivecbf" type="noiseadaptivecbf" name="noiseadaptivecbf_node" launch-prefix="$(arg wait_prefix)">
+                <remap from="car/state/vel_x" to="kalman/vel_x"/>
+                <remap from="lead_dist" to="kalman/lead_dist"/>
+                <remap from="rel_vel" to="kalman/rel_vel"/>
+            </node>
+
+            <!-- add in the forward-facing radar here -->
+            <node pkg="subtractor" type="subtractor" name="subtractor_relvel" launch-prefix="$(arg wait_prefix)">
+            <remap from="in1" to="/$(arg leader)/car/state/vel_x" />
+            <remap from="in2" to="/$(arg myname)/car/state/vel_x" />
+            <remap from="diff" to="/$(arg myname)/rel_vel" />
+            </node>
+
+            <node pkg="subtractor" type="subtractor" name="subtractor_odom" launch-prefix="$(arg wait_prefix)">
+            <remap from="in1" to="/$(arg leader)/odom_x" />
+            <remap from="in2" to="/$(arg myname)/odom_x" />
+            <remap from="diff" to="/$(arg myname)/lead_dist" />
+            </node>
+    </group>
+
+
+
+  
+  <!-- change the output directory if this is not where yours is mapped -->
+    <!-- <node pkg="rosbag" type="record" name="rosbag_recorder" args="-a -o $(arg bagfileout)" /> -->
+    <!-- rosbag record -a -o /ros/catkin_ws/noiseadaptivecbf -->
+  
+</launch>
