@@ -1,11 +1,12 @@
 # noiseadaptivecbf launch files
 
-| File | Runs | Use it to |
-|------|------|-----------|
-| [`noiseadaptivecbf.launch`](#noiseadaptivecbflaunch-on-the-car) | On the car (Toyota RAV4, hardware in the loop) | Drive the noise-adaptive CBF controller on the vehicle. |
-| [`noiseadaptivecbf_Docker.launch`](#noiseadaptivecbf_dockerlaunch-simulation) | In the Docker simulation | Test the same controller chain against a recorded lead-car profile and a simulated ego car. |
+| File | Runs | Noise level | Use it to |
+|------|------|-------------|-----------|
+| [`noiseadaptivecbf.launch`](#on-the-car) | On the car (Toyota RAV4, hardware in the loop) | Whatever you publish on `/sigma_s`. No noise until you publish. | Drive the controller with noise you control during the run, for example stepping it up partway through. |
+| [`noiseadaptivecbf_fixed.launch`](#on-the-car) | On the car (Toyota RAV4, hardware in the loop) | Fixed by the `sigma_s` argument (default 0.25 m) | Drive the controller with one noise level for the whole run. |
+| [`noiseadaptivecbf_Docker.launch`](#noiseadaptivecbf_dockerlaunch-simulation) | In the Docker simulation | Fixed by the `sigma_s` argument (default 0.25 m) | Test the same controller chain against a recorded lead-car profile and a simulated ego car. |
 
-Both files run the same four-stage controller chain:
+All three files run the same four-stage controller chain:
 
 1. **`whitenoisemaker`** adds Gaussian noise to the gap and relative velocity measurements.
 2. **`adaptivekalmanfilter`** filters the noisy measurements and estimates their uncertainty (`p_matrix`).
@@ -23,31 +24,72 @@ Each package's README lists its topics, units and rates.
 
 | Package | Used in | Role | Repository |
 |---------|---------|------|------------|
-| `noiseadaptivecbf` | Both | CBF safety filter (this package) | [katesanborn/noiseadaptivecbf](https://github.com/katesanborn/noiseadaptivecbf) |
-| `adaptivekalmanfilter` | Both | Adaptive Kalman filter | [katesanborn/adaptivekalmanfilter](https://github.com/katesanborn/adaptivekalmanfilter) |
-| `cruisecontrol` | Both | Nominal set-speed controller | [katesanborn/cruisecontrol](https://github.com/katesanborn/cruisecontrol) |
-| `whitenoisemaker` | Both | Adds measurement noise | [katesanborn/whitenoisemaker](https://github.com/katesanborn/whitenoisemaker) |
-| `subtractor` | Both | Subtracts two topics (`diff = in1 − in2`) | [jmscslgroup/subtractor](https://github.com/jmscslgroup/subtractor) |
+| `noiseadaptivecbf` | All | CBF safety filter (this package) | [katesanborn/noiseadaptivecbf](https://github.com/katesanborn/noiseadaptivecbf) |
+| `adaptivekalmanfilter` | All | Adaptive Kalman filter | [katesanborn/adaptivekalmanfilter](https://github.com/katesanborn/adaptivekalmanfilter) |
+| `cruisecontrol` | All | Nominal set-speed controller | [katesanborn/cruisecontrol](https://github.com/katesanborn/cruisecontrol) |
+| `whitenoisemaker` | All | Adds measurement noise | [katesanborn/whitenoisemaker](https://github.com/katesanborn/whitenoisemaker) |
+| `subtractor` | All | Subtracts two topics (`diff = in1 − in2`) | [jmscslgroup/subtractor](https://github.com/jmscslgroup/subtractor) |
 | `can_to_ros` | Car | Vehicle interface, CAN decoding, safety checks, bag recording | [jmscslgroup/can_to_ros](https://github.com/jmscslgroup/can_to_ros) |
 | `carcomplexsimulink` | Simulation | Ego-car vehicle model | [jmscslgroup/carcomplexsimulink](https://github.com/jmscslgroup/carcomplexsimulink) |
 | `odometer` | Simulation | Integrates speed into position | [jmscslgroup/odometer](https://github.com/jmscslgroup/odometer) |
-| `rostopic`, `rosbag` | Both / Simulation | Constant publishers; bag replay | Part of ROS ([rostopic](http://wiki.ros.org/rostopic), [rosbag](http://wiki.ros.org/rosbag)) |
+| `rostopic`, `rosbag` | All / Simulation only | Constant publishers; bag replay | Part of ROS ([rostopic](http://wiki.ros.org/rostopic), [rosbag](http://wiki.ros.org/rosbag)) |
 
 ---
 
-## `noiseadaptivecbf.launch` (on the car)
+## On the car
 
-```bash
-roslaunch noiseadaptivecbf noiseadaptivecbf.launch sigma_s:=0.5 beta:=2.0
-```
+`noiseadaptivecbf.launch` and `noiseadaptivecbf_fixed.launch` start the same
+nodes with the same wiring. They differ only in where the noise level
+`/sigma_s` comes from:
 
-This file needs a Toyota RAV4 whose `can_to_ros` package was generated from
+| File | Source of `/sigma_s` |
+|------|----------------------|
+| `noiseadaptivecbf.launch` | Nothing in the file. You publish it yourself. |
+| `noiseadaptivecbf_fixed.launch` | `sigma_s_publisher`, which publishes the `sigma_s` argument at 10 Hz. |
+
+Both files need a Toyota RAV4 whose `can_to_ros` package was generated from
 its VIN by `regenerateCanToRos.sh`. Only the RAV4 configuration publishes
 every input the chain needs.
 
+### Setting the noise level
+
+`whitenoisemaker` uses the most recent value on `/sigma_s`, in m. It keeps
+that value until a new one arrives. Before the first message arrives, the
+value is 0, so the measurements pass through with no noise. Keep `sigma_s`
+at or below 1.0 m: above about 1.25 m, the Kalman filter's 7 m lead-change
+check starts resetting on noise alone.
+
+**Fixed noise (`noiseadaptivecbf_fixed.launch`):**
+
+```bash
+roslaunch noiseadaptivecbf noiseadaptivecbf_fixed.launch sigma_s:=0.5 beta:=2.0
+```
+
+**Noise you publish yourself (`noiseadaptivecbf.launch`):**
+
+```bash
+roslaunch noiseadaptivecbf noiseadaptivecbf.launch beta:=2.0
+```
+
+Then, from another terminal on the car, publish a noise level whenever you
+want to change it:
+
+```bash
+rostopic pub -1 /sigma_s std_msgs/Float64 "data: 0.5"    # set the noise to 0.5 m
+rostopic pub -1 /sigma_s std_msgs/Float64 "data: 1.0"    # step it up to 1.0 m
+rostopic pub -1 /sigma_s std_msgs/Float64 "data: 0.0"    # turn the noise off
+```
+
+A single message is enough, because the node keeps the last value it
+received. You can also publish from a script or a bag to follow a planned
+noise profile. The bag recording includes `/sigma_s`, so the noise level at
+each moment of the run is saved along with the results.
+
 ### Node graph
 
-All nodes run in the root namespace.
+All nodes run in the root namespace. The `/sigma_s` source is
+`sigma_s_publisher` in `noiseadaptivecbf_fixed.launch`, and you in
+`noiseadaptivecbf.launch`.
 
 ```mermaid
 flowchart LR
@@ -55,7 +97,7 @@ flowchart LR
     SUBS["subs<br/>(can_to_ros)"]
     OFF["rostopic_offset"]
     SUB["subtractor_extra_space"]
-    SIG["sigma_s_publisher"]
+    SIG(["sigma_s_publisher (_fixed)<br/>or you (rostopic pub)"])
     WN["whitenoisemaker_node"]
     KF["adaptivekalmanfilter_node"]
     CC["cruisecontrol"]
@@ -91,13 +133,13 @@ flowchart LR
 | `subs` | `can_to_ros` | Decodes `/car/can/raw` into topics (see [Inputs from the car](#inputs-from-the-car)). Runs only when `hwil:=true`. |
 | `rostopic_offset` | `rostopic` | Publishes the constant `offset_value` on `/lead_dist_offset`, at `offset_rate` Hz. |
 | `subtractor_extra_space` | `subtractor` | Publishes `/lead_dist_extra = /lead_dist − /lead_dist_offset`. This makes the controller act as if the car is `offset_value` m closer than it really is. |
-| `sigma_s_publisher` | `rostopic` | Publishes the `sigma_s` argument on `/sigma_s` at 10 Hz. |
-| `whitenoisemaker_node` | `whitenoisemaker` | Adds noise with standard deviation `sigma_s` (m) to the gap, and `0.3·sigma_s` (m/s) to the relative velocity. Publishes at 10 Hz. |
+| `sigma_s_publisher` | `rostopic` | **`noiseadaptivecbf_fixed.launch` only.** Publishes the `sigma_s` argument on `/sigma_s` at 10 Hz. |
+| `whitenoisemaker_node` | `whitenoisemaker` | Adds noise with standard deviation `/sigma_s` (m) to the gap, and `0.3·sigma_s` (m/s) to the relative velocity. Publishes at 10 Hz. |
 | `adaptivekalmanfilter_node` | `adaptivekalmanfilter` | Filters the noisy gap, the ego speed and the noisy relative velocity, and publishes the estimates and P, Q and R at 20 Hz. Resets on a `controls_allowed` edge, or when the gap jumps by more than 7 m. |
 | `cruisecontrol` | `cruisecontrol` | Nominal controller: `0.8·(set_speed − kalman/vel_x)`, saturated to [−3, 1.5] m/s². Publishes at 20 Hz. |
 | `noiseadaptivecbf` | `noiseadaptivecbf` | CBF safety filter. Publishes `/cmd_accel` and two debug topics at 20 Hz. Runs only when `hwil:=true` and `readonly:=false`. |
 | `cut_in_disengager` | `can_to_ros` (from `safety_checks.launch`) | Passes `/cmd_accel` through to `/car/cruise/accel_input`. Marked `required`: if it exits, the whole launch shuts down. |
-| `bashscript2` | `can_to_ros` (`rosbag_record.sh`) | Waits for `/car/panda/gps_active`, then records a bag (see [Arguments](#arguments)). |
+| `bashscript2` | `can_to_ros` (`rosbag_record.sh`) | Waits for `/car/panda/gps_active`, then records a bag of every topic except `/car/can/raw` (see the `hwil` argument below for where). |
 
 ### Inputs from the car
 
@@ -116,7 +158,7 @@ code generator converts `kph` signals to m/s.
 | Argument | Default | Description |
 |----------|---------|-------------|
 | `description` | `noiseadaptivecbf_test` | Suffix for the bag file name. |
-| `sigma_s` | 0.25 | Standard deviation of the noise added to the gap, in m. Keep it at or below 1.0 m: above about 1.25 m, the filter's 7 m lead-change check starts resetting on noise. |
+| `sigma_s` | 0.25 | **`noiseadaptivecbf_fixed.launch` only.** Standard deviation of the noise added to the gap, in m. Keep it at or below 1.0 m. `noiseadaptivecbf.launch` has no `sigma_s` argument, so passing `sigma_s:=…` to it does not set the noise. |
 | `beta` | 2.0 | Sets the `/beta` parameter: the CBF's uncertainty multiplier. |
 | `offset_value` | 5.0 | Safety offset subtracted from the radar gap, in m. |
 | `offset_rate` | 10.0 | Publish rate of the offset, in Hz. |
@@ -135,7 +177,7 @@ code generator converts `kph` signals to m/s.
 - **Cut-in detection is off.** `cut_in_disengager` listens for cut-ins on
   `/lead_dist_869`, which the generated `subs` does not publish. It still
   forwards `/cmd_accel` to the car, but it never triggers a cut-in disengage.
-  This is a can_to_ros limitation, not a problem in this file.
+  This is a can_to_ros limitation, not a problem in these launch files.
 - **Startup.** Until the first measurements arrive, the CBF sees a gap of
   0 m and commands braking. This lasts only until the Kalman filter resets on
   its first `lead_dist` message.
@@ -226,7 +268,7 @@ flowchart LR
 
 ### Notes
 
-- **No safety offset.** Unlike the hardware file, this file does not apply
+- **No safety offset.** Unlike the car launch files, this file does not apply
   the 5 m offset, so the CBF acts on the true gap.
 - **`beta` is not set.** The CBF reads `/egocar/beta`, finds nothing, and
   uses its default of 2.0. To change it, add

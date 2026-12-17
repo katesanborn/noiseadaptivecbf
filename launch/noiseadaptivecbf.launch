@@ -8,7 +8,6 @@
     <!-- your description likely should not change, but if it needs to , check it here -->
     <arg name="description" default="noiseadaptivecbf_test"/>
     <!-- Your package name should not change, but you may want to add params inside -->
-    <arg name="sigma_s" default="0.25"/>
 
     <arg name="beta" default="2.0"/>
     <param name="beta" value="$(arg beta)"/>
@@ -16,8 +15,6 @@
     <node pkg="whitenoisemaker" type="whitenoisemaker" name="whitenoisemaker_node">
         <remap from="lead_dist" to="lead_dist_extra"/>
     </node>
-
-    <node pkg="rostopic" type="rostopic" name="sigma_s_publisher" args="pub sigma_s -r 10.0 std_msgs/Float64 'data: $(arg sigma_s)'"/>
 
     <node pkg="adaptivekalmanfilter" type="adaptivekalmanfilter" name="adaptivekalmanfilter_node">
         <remap from="rel_vel" to="noise/rel_vel"/>
